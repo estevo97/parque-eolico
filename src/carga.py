@@ -6,8 +6,8 @@ import os
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-
 from cassandra.cluster import Cluster
+from cassandra import ConsistencyLevel
 
 
 # ---------------------------------------------------------------------
@@ -23,7 +23,6 @@ def conectar():
 
     cluster = Cluster([host], port=port)
     sesion = cluster.connect("parque_eolico")
-
     return cluster, sesion
 
 
@@ -282,6 +281,14 @@ def cargar_datos(ruta_csv):
             WHERE aerogenerador_id = ?
             IF data_hora < ?
         """)
+
+        # Utilizo QUORUM para que las escrituras necesiten
+        # la confirmación de al menos dos de las tres réplicas.
+        consulta_lecturas.consistency_level = ConsistencyLevel.QUORUM
+        consulta_enerxia.consistency_level = ConsistencyLevel.QUORUM
+        consulta_alarmas.consistency_level = ConsistencyLevel.QUORUM
+        consulta_ultima_insert.consistency_level = ConsistencyLevel.QUORUM
+        consulta_ultima_update.consistency_level = ConsistencyLevel.QUORUM
 
         # Contadores.
         total_lecturas = 0
