@@ -1,90 +1,141 @@
 import os
-from cassandra.cluster import Cluster
 from datetime import date
+from cassandra.cluster import Cluster
+from cassandra import ConsistencyLevel
+from cassandra.query import SimpleStatement
+
+
+# ---------------------------------------------------------------------
+# CONEXIÓN
+# ---------------------------------------------------------------------
 
 def conectar():
+
+    # Obtengo el host y el puerto de Cassandra desde las variables de entorno.
     host = os.getenv("CASSANDRA_HOST", "127.0.0.1")
     port = int(os.getenv("CASSANDRA_PORT", "9042"))
 
+    # Establezco la conexión con el clúster y el keyspace del parque eólico.
     cluster = Cluster([host], port=port)
     sesion = cluster.connect("parque_eolico")
 
     return cluster, sesion
 
+
+# ---------------------------------------------------------------------
+# CONSULTA DE LECTURAS DE UN AEROGENERADOR
+# ---------------------------------------------------------------------
+
 def consultar_lecturas_aeroxerador(sesion, aeroxerador_id, dia):
-    """
-    Recupera todas as lecturas dun aeroxerador nun día.
-    As lecturas devólvense ordenadas cronoloxicamente de máis recentes a máis antigas.
-    """
-    consulta = """
+
+    # Consulto las lecturas de un aerogenerador en un día concreto.
+    # Utilizo QUORUM para necesitar la respuesta de dos de las tres réplicas.
+    consulta = SimpleStatement(
+        """
         SELECT *
         FROM lecturas_aerogenerador_dia
         WHERE aerogenerador_id = %s AND dia = %s
-    """
+        """,
+        consistency_level=ConsistencyLevel.QUORUM
+    )
 
+    # Ejecuto la consulta con el identificador y la fecha recibidos.
     filas = sesion.execute(consulta, (aeroxerador_id, dia))
 
+    # Devuelvo las lecturas en forma de lista.
     return list(filas)
 
+
+# ---------------------------------------------------------------------
+# CONSULTA DE ENERGÍA DIARIA
+# ---------------------------------------------------------------------
+
 def calcular_enerxia_diaria(sesion, aeroxerador_id, dia):
-    """
-    Calcula a enerxía diaria dun aeroxerador a partir das lecturas de potencia.
-    Cada lectura representa un intervalo de 10 minutos.
-    """
-    consulta = """
+
+    # Recupero los valores de potencia de un aerogenerador durante un día.
+    # Mantengo QUORUM como nivel de consistencia de lectura.
+    consulta = SimpleStatement(
+        """
         SELECT potencia_kw
         FROM energia_aerogenerador_dia
         WHERE aerogenerador_id = %s AND dia = %s
-    """
+        """,
+        consistency_level=ConsistencyLevel.QUORUM
+    )
 
     filas = sesion.execute(consulta, (aeroxerador_id, dia))
 
     enerxia_total = 0
 
+    # Calculo la energía teniendo en cuenta que cada lectura
+    # representa un intervalo de 10 minutos.
     for fila in filas:
         enerxia_total += float(fila.potencia_kw) * (10 / 60)
 
     return enerxia_total
 
+
+# ---------------------------------------------------------------------
+# CONSULTA DE ALARMAS DIARIAS
+# ---------------------------------------------------------------------
+
 def consultar_alarmas_diarias(sesion, dia):
-    """
-    Recupera todas as alarmas rexistradas nun día determinado.
-    """
-    consulta = """
+
+    # Recupero todas las alarmas registradas en el parque durante un día.
+    # Utilizo QUORUM para poder consultar las alarmas aunque falle un nodo.
+    consulta = SimpleStatement(
+        """
         SELECT *
         FROM alarmas_dia
         WHERE dia = %s
-    """
+        """,
+        consistency_level=ConsistencyLevel.QUORUM
+    )
 
     filas = sesion.execute(consulta, (dia,))
 
     return list(filas)
 
+
+# ---------------------------------------------------------------------
+# CONSULTA DE LAS ÚLTIMAS LECTURAS
+# ---------------------------------------------------------------------
+
 def consultar_ultimas_lecturas(sesion):
-    """
-    Recupera a última lectura almacenada de cada aeroxerador.
-    """
-    consulta = """
+
+    # Recupero la última lectura almacenada de cada aerogenerador.
+    # Aplico el mismo nivel de consistencia que en las demás consultas.
+    consulta = SimpleStatement(
+        """
         SELECT *
         FROM ultima_lectura_aerogenerador
-    """
+        """,
+        consistency_level=ConsistencyLevel.QUORUM
+    )
 
     filas = sesion.execute(consulta)
 
     return list(filas)
 
+
+# ---------------------------------------------------------------------
+# EJECUCIÓN DE LAS CONSULTAS
+# ---------------------------------------------------------------------
+
 def main():
-    """
-    Executa as consultas e mostra os resultados.
-    """
+
+    # Defino el aerogenerador y la fecha que quiero consultar.
     aeroxerador_id = "MB-01"
     dia = date(2027, 7, 16)
 
+    # Establezco la conexión con Cassandra.
     cluster, sesion = conectar()
 
     try:
-        # 1. Lecturas dun aeroxerador nun día
+
+        # 1. Consulto y muestro las lecturas del aerogenerador.
         print("\n--- LECTURAS DO AEROXERADOR ---")
+
         lecturas = consultar_lecturas_aeroxerador(
             sesion, aeroxerador_id, dia
         )
@@ -96,15 +147,18 @@ def main():
                 lectura.estado
             )
 
-        # 2. Enerxía diaria
+        # 2. Calculo y muestro la energía total producida durante el día.
         print("\n--- ENERXÍA DIARIA ---")
+
         enerxia = calcular_enerxia_diaria(
             sesion, aeroxerador_id, dia
         )
+
         print(f"{aeroxerador_id}: {enerxia:.2f} kWh")
 
-        # 3. Alarmas do día
+        # 3. Consulto y muestro las alarmas registradas durante el día.
         print("\n--- ALARMAS DIARIAS ---")
+
         alarmas = consultar_alarmas_diarias(sesion, dia)
 
         for alarma in alarmas:
@@ -114,8 +168,9 @@ def main():
                 alarma.estado
             )
 
-        # 4. Últimas lecturas de cada aeroxerador
+        # 4. Consulto y muestro la última lectura de cada aerogenerador.
         print("\n--- ÚLTIMAS LECTURAS ---")
+
         ultimas = consultar_ultimas_lecturas(sesion)
 
         for lectura in ultimas:
@@ -127,8 +182,11 @@ def main():
             )
 
     finally:
+
+        # Cierro la conexión con Cassandra aunque se produzca un error.
         cluster.shutdown()
 
 
+# Ejecuto las consultas cuando llamo al script desde la terminal.
 if __name__ == "__main__":
     main()
