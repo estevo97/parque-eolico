@@ -19,7 +19,7 @@ from cassandra.query import SimpleStatement
 def conectar():
 
     # indico los nodos del clúster a los que puedo conectarme
-    cluster = Cluster(["cassandra1", "cassandra2", "cassandra3"])
+    cluster = Cluster(["127.0.0.1"], port=9042)
 
     # establezco la conexión con el keyspace del parque eólico
     sesion = cluster.connect("parque_eolico")
