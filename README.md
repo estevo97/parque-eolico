@@ -65,6 +65,14 @@ Implementáronse scripts Python para cargar en Cassandra as lecturas xeradas no 
 
 A carga inclúe a conversión dos tipos de datos e a inserción dos rexistros nas táboas correspondentes, actualizando tamén a última lectura de cada aeroxerador.
 
+Executouse o script `carga.py` para importar as lecturas do ficheiro CSV nas catro táboas de Cassandra. A carga completouse correctamente, procesando 12.096 lecturas, inserindo 105 alarmas e actualizando os rexistros dos 12 aeroxeradores.
+
+![Resumo da carga](docs/img/issue4_cap1.png)
+
+Comprobouse tamén que o número de rexistros almacenados coincide co esperado: 12.096 en `lecturas_aerogenerador_dia`, 12.096 en `energia_aerogenerador_dia`, 105 en `alarmas_dia` e 12 en `ultima_lectura_aerogenerador`.
+
+![Comprobación dos rexistros](docs/img/issue4_cap2.png)
+
 ## Consultas a Cassandra
 
 O ficheiro `src/consultas.py` contén as funcións necesarias para conectarse ao clúster Cassandra e realizar consultas sobre os datos almacenados no keyspace `parque_eolico`.
@@ -91,16 +99,6 @@ A función `consultar_alarmas_diarias()` permite recuperar todas as alarmas rexi
 ### Consulta das últimas lecturas
 
 A función `consultar_ultimas_lecturas()` recupera a última lectura almacenada de cada aeroxerador. Para iso, consulta a táboa `ultima_lectura_aerogenerador`, que mantén un rexistro actualizado por cada máquina.
-
-### Carga de datos en Cassandra
-
-Executouse o script `carga.py` para importar as lecturas do ficheiro CSV nas catro táboas de Cassandra. A carga completouse correctamente, procesando 12.096 lecturas, inserindo 105 alarmas e actualizando os rexistros dos 12 aeroxeradores.
-
-![Resumo da carga](docs/img/issue4_cap1.png)
-
-Comprobouse tamén que o número de rexistros almacenados coincide co esperado: 12.096 en `lecturas_aerogenerador_dia`, 12.096 en `energia_aerogenerador_dia`, 105 en `alarmas_dia` e 12 en `ultima_lectura_aerogenerador`.
-
-![Comprobación dos rexistros](docs/img/issue4_cap2.png)
 
 ### Consulta de lecturas dun aeroxerador
 
