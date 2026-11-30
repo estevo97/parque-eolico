@@ -538,6 +538,7 @@ Iniciouse o clúster orixinal de tres nodos e comprobouse o seu estado mediante:
 ```bash
 docker compose exec cassandra1 nodetool status
 ```
+![Estado dos tres nodos Cassandra](docs/img/issue7_cap1.png)
 
 Os tres nodos atopábanse en estado `UN` (*Up/Normal*).
 
@@ -585,6 +586,8 @@ docker compose exec cassandra2 nodetool compactionstats
 docker compose exec cassandra3 nodetool compactionstats
 ```
 
+![Estado dos tres nodos Cassandra](docs/img/issue7_cap3.png)
+
 Nos tres casos obtívose:
 
 ```text
@@ -617,6 +620,10 @@ Os resultados quedaron gardados en `docs/consultas_despois.txt`.
 Para verificar que o crecemento do clúster non alterou os datos nin o comportamento das consultas, comparáronse os resultados obtidos nesta tarefa coas evidencias recollidas durante a Issue 5, cando o clúster aínda estaba formado por tres nodos.
 
 As capturas `issue5_cap14.1` e `issue5_cap14.2` documentan os resultados anteriores á ampliación.
+
+![Estado dos tres nodos Cassandra](docs/img/issue7_cap4.png)
+
+![Estado dos tres nodos Cassandra](docs/img/issue7_cap5.png)
 
 Comprobouse que os resultados coinciden:
 
