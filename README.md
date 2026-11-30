@@ -1,4 +1,4 @@
-# Configuración do clúster Cassandra
+# 1. Configuración do clúster Cassandra
 
 ## 1. Obxectivo
 
@@ -59,7 +59,7 @@ Deseñáronse catro táboas en Cassandra, cada unha orientada a unha consulta:
 
 As táboas de lecturas e enerxía comparten parte da información. Esta duplicación é intencionada e responde ao modelo de deseño de Cassandra, no que as táboas se adaptan ás consultas que deben resolver. Así evítase recuperar información innecesaria e mellórase a eficiencia das lecturas.
 
-# Carga de datos e consultas
+# 3. Carga de datos e consultas
 
 Implementáronse scripts Python para cargar en Cassandra as lecturas xeradas no ficheiro CSV e executar as consultas necesarias para a monitorización do parque.
 
@@ -127,7 +127,7 @@ Finalmente, comprobouse que a función `consultar_ultimas_lecturas()` devolve un
 ![Últimas lecturas dos aeroxeradores](docs/img/issue4_cap6.png)
 
 
-# Modelos de Cassandra
+# 4. Modelos de Cassandra
 
 ## Deseño do modelo de datos en Cassandra
 
@@ -212,7 +212,7 @@ Ademais, incorpórase o campo `dia`, de tipo `DATE`, que se obtén a partir de `
 
 Non todas as táboas almacenan todos os campos do contrato. Cada unha conserva unicamente os datos necesarios para responder ás consultas previstas. Por exemplo, `energia_aerogenerador_dia` almacena a potencia e o momento de cada lectura, mentres que `ultima_lectura_aerogenerador` conserva os datos da última lectura recibida.
 
-# Niveis de consistencia e probas de tolerancia a fallos
+# 5. Niveis de consistencia e probas de tolerancia a fallos
 
 ## Niveis de consistencia
 
@@ -385,7 +385,7 @@ Por último, comprobei que o número de alarmas do CSV coincidía co almacenado 
 
 ![Recuento de alarmas del CSV](docs/img/issue5_cap16.png)
 
-## Recuperación dun nodo e verificación dos datos
+# 6. Recuperación dun nodo e verificación dos datos
 
 ### Obxectivo
 
@@ -510,7 +510,7 @@ Tras reincorporar `cassandra3` e executar a reparación, verificouse que as tres
 
 Polo tanto, comprobouse que o clúster mantivo a capacidade de escritura durante a indispoñibilidade dun nodo e que, tras a súa reincorporación e sincronización, os datos estaban dispoñibles nas tres réplicas.
 
-## Crecemento do clúster Cassandra (3 a 4 nodos)
+# 7. Crecemento do clúster Cassandra (3 a 4 nodos)
 
 ### Obxectivo
 
