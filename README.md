@@ -28,7 +28,7 @@ Creouse o keyspace `parque_eolico` mediante o ficheiro `cql/schema.cql`, utiliza
 
 A configuración comprobouse mediante `DESCRIBE KEYSPACE parque_eolico`.
 
-![Configuración do keyspace](img/issue1_cap3.png)
+![Configuración do keyspace](docs/img/issue1_cap3.png)
 
 ## 4. Proba de datos
 
@@ -36,13 +36,13 @@ Mediante o ficheiro `cql/test_persistence.cql` creouse a táboa `test_persistenc
 
 A consulta `SELECT` confirmou que o dato foi almacenado e recuperado correctamente.
 
-![Resultado da consulta de datos](img/issue1_cap2.png)
+![Resultado da consulta de datos](docs/img/issue1_cap2.png)
 
 ## 5. Contedores Docker
 
 Comprobouse que os servizos do proxecto están en execución mediante `docker compose ps`.
 
-![Estado dos contedores Docker](img/issue1_cap4.png)
+![Estado dos contedores Docker](docs/img/issue1_cap4.png)
 
 ## 6. Conclusión
 
@@ -106,35 +106,35 @@ A función `consultar_ultimas_lecturas()` recupera a última lectura almacenada 
 
 Executouse o script `carga.py` para importar as lecturas do ficheiro CSV nas catro táboas de Cassandra. A carga completouse correctamente, procesando 12.096 lecturas, inserindo 105 alarmas e actualizando os rexistros dos 12 aeroxeradores.
 
-![Resumo da carga](img/issue4_cap1.png)
+![Resumo da carga](docs/img/issue4_cap1.png)
 
 Comprobouse tamén que o número de rexistros almacenados coincide co esperado: 12.096 en `lecturas_aerogenerador_dia`, 12.096 en `energia_aerogenerador_dia`, 105 en `alarmas_dia` e 12 en `ultima_lectura_aerogenerador`.
 
-![Comprobación dos rexistros](img/issue4_cap2.png)
+![Comprobación dos rexistros](docs/img/issue4_cap2.png)
 
 ### Consulta de lecturas dun aeroxerador
 
 A función `consultar_lecturas_aeroxerador()` recupera todas as lecturas dun aeroxerador nun día determinado, ordenadas da máis recente á máis antiga. Comprobouse o seu funcionamento con MB-01 o 16/07/2027, obtendo as 144 lecturas esperadas.
 
-![Consulta de lecturas](img/issue4_cap3.png)
+![Consulta de lecturas](docs/img/issue4_cap3.png)
 
 ### Comprobación do cálculo da enerxía diaria
 
 Probouse a función `calcular_enerxia_diaria()` con MB-01 o 16/07/2027, obtendo unha produción diaria de **45.816,63 kWh**.
 
-![Cálculo da enerxía diaria](img/issue4_cap4.png)
+![Cálculo da enerxía diaria](docs/img/issue4_cap4.png)
 
 ### Comprobación das alarmas diarias
 
 Verificouse a consulta de alarmas para o 16/07/2027. Recuperáronse 12 rexistros, todos co estado `alarma` e ordenados cronoloxicamente.
 
-![Consulta de alarmas](img/issue4_cap5.png)
+![Consulta de alarmas](docs/img/issue4_cap5.png)
 
 ### Comprobación das últimas lecturas
 
 Finalmente, comprobouse que a función `consultar_ultimas_lecturas()` devolve unha lectura por cada un dos 12 aeroxeradores. Todas corresponden ao último intervalo rexistrado, o 22/07/2027 ás 23:50.
 
-![Últimas lecturas dos aeroxeradores](img/issue4_cap6.png)
+![Últimas lecturas dos aeroxeradores](docs/img/issue4_cap6.png)
 
 # Issue 5 – Niveles de consistencia y pruebas de tolerancia a fallos
 
@@ -160,15 +160,15 @@ Además, al utilizar QUORUM tanto en la escritura como en la lectura, al menos u
 
 Primero comprobé que podía conectarme a Cassandra desde el contenedor de Python.
 
-![Conexión con Cassandra](img/issue5_cap2.png)
+![Conexión con Cassandra](docs/img/issue5_cap2.png)
 
 Después modifiqué `src/carga.py` para asignar el nivel QUORUM a las cinco operaciones de escritura.
 
-![Configuración de las escrituras](img/issue5_cap4.png)
+![Configuración de las escrituras](docs/img/issue5_cap4.png)
 
 También modifiqué `src/consultas.py`, utilizando `SimpleStatement` para asignar QUORUM a las cuatro consultas del proyecto.
 
-![Configuración de las lecturas](img/issue5_cap5.png)
+![Configuración de las lecturas](docs/img/issue5_cap5.png)
 
 Por último, creé el fichero `src/pruebas_consistencia.py` para poder realizar pruebas desde Python utilizando diferentes niveles de consistencia.
 
@@ -226,7 +226,7 @@ Comprobé que únicamente quedaba operativo `cassandra1`.
 
 En la siguiente captura se puede ver el resultado de la primera prueba y cómo quedó el clúster después de detener el segundo nodo.
 
-![Pruebas con uno y dos nodos detenidos](img/issue5_cap9.png)
+![Pruebas con uno y dos nodos detenidos](docs/img/issue5_cap9.png)
 
 Esta vez ejecuté la consulta utilizando ALL.
 
@@ -240,7 +240,7 @@ No estaba controlando este tipo de error en el script, por lo que modifiqué el 
 
 Volví a ejecutar el comando y obtuve el siguiente resultado:
 
-![Resultado de la prueba con ALL](img/issue5_cap11.png)
+![Resultado de la prueba con ALL](docs/img/issue5_cap11.png)
 
 La consulta falló, tal y como esperaba, porque ALL necesita tres réplicas y solamente tenía una disponible.
 
@@ -267,11 +267,11 @@ docker compose start cassandra3
 
 Comprobé mediante `nodetool status` que los tres nodos volvían a estar en estado UN.
 
-![Recuperación del clúster](img/issue5_cap12.png)
+![Recuperación del clúster](docs/img/issue5_cap12.png)
 
 Volví a ejecutar la consulta con QUORUM y recuperé nuevamente las 144 lecturas.
 
-![Consulta después de recuperar los nodos](img/issue5_cap13.png)
+![Consulta después de recuperar los nodos](docs/img/issue5_cap13.png)
 
 ## 6. Comprobaciones finales
 
@@ -290,9 +290,9 @@ Los resultados fueron los siguientes:
 | Alarmas del 16/07/2027    | 12 alarmas         |
 | Últimas lecturas          | 12 aerogeneradores |
 
-![Consulta de lecturas](img/issue5_cap14.1.png)
+![Consulta de lecturas](docs/img/issue5_cap14.1.png)
 
-![Energía, alarmas y últimas lecturas](img/issue5_cap14.2.png)
+![Energía, alarmas y últimas lecturas](docs/img/issue5_cap14.2.png)
 
 También comprobé el número de registros almacenados en las cuatro tablas mediante consultas `COUNT(*)` con QUORUM.
 
@@ -303,13 +303,13 @@ También comprobé el número de registros almacenados en las cuatro tablas medi
 | alarmas_dia                  |                 105 |                 105 |
 | ultima_lectura_aerogenerador |                  12 |                  12 |
 
-![Recuento de registros](img/issue5_cap15.png)
+![Recuento de registros](docs/img/issue5_cap15.png)
 
 Cassandra mostró una advertencia por realizar consultas de recuento sin utilizar la clave de partición. Aun así, pude obtener los resultados correctamente.
 
 Por último, comprobé que el número de alarmas del CSV coincidía con el almacenado en Cassandra.
 
-![Recuento de alarmas del CSV](img/issue5_cap16.png)
+![Recuento de alarmas del CSV](docs/img/issue5_cap16.png)
 # Issue 3 – Modelos de Cassandra
 
 ## Diseño del modelo de datos en Cassandra
@@ -410,7 +410,7 @@ Comprobar que o clúster Cassandra pode continuar recibindo escrituras cando un 
 
 Iniciouse o clúster cos tres nodos activos. Mediante `nodetool status` comprobouse que todos estaban en estado `UN` (*Up/Normal*).
 
-![Estado inicial do clúster](img/issue6_cap2.png)
+![Estado inicial do clúster](docs/img/issue6_cap2.png)
 
 **2. Apagado dun nodo**
 
@@ -422,7 +422,7 @@ docker compose stop cassandra3
 
 Comprobouse que os outros dous nodos permanecían activos e que o terceiro estaba indispoñible.
 
-![Clúster con cassandra3 apagado](img/issue6_cap3.png)
+![Clúster con cassandra3 apagado](docs/img/issue6_cap3.png)
 
 **3. Xeración de novas lecturas**
 
@@ -434,7 +434,7 @@ python src/generador_lecturas.py --dias 1 --data-inicio 2027-07-23 --saida src/l
 
 Obtivéronse un total de **1.728 lecturas**, distribuídas entre os 12 aeroxeradores, con 144 lecturas por aeroxerador.
 
-![Xeración das novas lecturas](img/issue6_cap1.png)
+![Xeración das novas lecturas](docs/img/issue6_cap1.png)
 
 **4. Carga dos datos co terceiro nodo apagado**
 
@@ -448,7 +448,7 @@ A carga completouse correctamente utilizando nivel de consistencia `QUORUM` nas 
 
 Dado que o factor de replicación do keyspace é 3, eran necesarias dúas respostas para confirmar cada escritura. Polo tanto, os dous nodos dispoñibles puideron aceptar as operacións mentres `cassandra3` permanecía apagado.
 
-![Carga correcta das lecturas](img/issue6_cap4.png)
+![Carga correcta das lecturas](docs/img/issue6_cap4.png)
 
 **5. Recuperación do terceiro nodo**
 
@@ -460,7 +460,7 @@ docker compose start cassandra3
 
 Mediante `nodetool status` comprobouse que os tres nodos volvían estar en estado `UN`.
 
-![Estado final dos tres nodos e comprobación das operacións de rede](img/issue6_cap5.png)
+![Estado final dos tres nodos e comprobación das operacións de rede](docs/img/issue6_cap5.png)
 
 **6. Sincronización das réplicas**
 
@@ -504,9 +504,9 @@ Os resultados foron os seguintes:
 
 As consultas completáronse correctamente con consistencia `ALL`, polo que foi necesaria a resposta das tres réplicas para cada partición consultada.
 
-![Verificación das lecturas de MB-01](img/issue6_cap7.png)
+![Verificación das lecturas de MB-01](docs/img/issue6_cap7.png)
 
-![Verificación das lecturas de MB-11 e MB-12](img/issue6_cap8.png)
+![Verificación das lecturas de MB-11 e MB-12](docs/img/issue6_cap8.png)
 
 ### Mecanismos de recuperación: Hinted Handoff e Repair
 
