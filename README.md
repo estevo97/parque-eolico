@@ -1,4 +1,4 @@
-# Issue 1 – Configuración do clúster Cassandra
+# Configuración do clúster Cassandra
 
 ## 1. Obxectivo
 
@@ -136,13 +136,99 @@ Finalmente, comprobouse que a función `consultar_ultimas_lecturas()` devolve un
 
 ![Últimas lecturas dos aeroxeradores](docs/img/issue4_cap6.png)
 
-# Issue 5 – Niveles de consistencia y pruebas de tolerancia a fallos
 
-## Niveles de consistencia
+# Modelos de Cassandra
 
-Antes de modificar el código, estudié los niveles de consistencia ONE, QUORUM y ALL para entender las diferencias entre ellos.
+## Deseño do modelo de datos en Cassandra
 
-Como nuestro clúster tiene tres nodos y un factor de replicación de 3, tenemos la siguiente situación:
+### 1. Xustificación das claves de partición e das columnas de agrupación
+
+O modelo de datos deseñouse tendo en conta as consultas que se necesitan realizar sobre a información do parque eólico. En Cassandra, a clave de partición determina como se distribúen os datos entre os nodos, mentres que as columnas de agrupación permiten ordenar e identificar as filas dentro de cada partición.
+
+Buscouse que as particións teñan un tamaño limitado, evitando que medren indefinidamente a medida que se xeran novas lecturas.
+
+#### Táboa `lecturas_aerogenerador_dia`
+
+Esta táboa almacena todas as lecturas de cada aeroxerador, organizadas por día.
+
+- **Clave de partición:** `(aerogenerador_id, dia)`.
+- **Columna de agrupación:** `data_hora`, ordenada de forma descendente (`DESC`).
+
+A clave de partición combina o identificador do aeroxerador co día da lectura. Deste xeito, cada aeroxerador ten unha partición diferente para cada día.
+
+A columna `data_hora` permite ordenar cronoloxicamente as lecturas dentro desa partición, mostrando primeiro as máis recentes.
+
+Segundo o contrato, cada aeroxerador xera unha lectura cada 10 minutos, polo que se almacenan 144 lecturas diarias por aeroxerador.
+
+**Crecemento das particións:** ao cabo dun ano, cada partición seguirá tendo como máximo 144 filas, xa que cada día xera unha partición nova. Para os 12 aeroxeradores crearanse 4.380 particións ao ano (12 × 365).
+
+#### Táboa `energia_aerogenerador_dia`
+
+Esta táboa almacena as lecturas de potencia necesarias para realizar consultas e calcular a enerxía xerada por cada aeroxerador.
+
+- **Clave de partición:** `(aerogenerador_id, dia)`.
+- **Columna de agrupación:** `data_hora`.
+
+Utilízase a mesma estratexia que na táboa de lecturas: cada partición corresponde a un aeroxerador e a un día concreto.
+
+Esta decisión permite consultar de forma independente as potencias rexistradas por cada aeroxerador durante un día, sen ter que percorrer todas as lecturas do parque.
+
+**Crecemento das particións:** cada partición contén 144 filas como máximo, unha por cada intervalo de 10 minutos. Nun ano xéranse tamén 4.380 particións para o conxunto dos 12 aeroxeradores.
+
+#### Táboa `alarmas_por_dia`
+
+Esta táboa almacena unicamente as lecturas cuxo estado é de alarma.
+
+- **Clave de partición:** `dia`.
+- **Columnas de agrupación:** `data_hora` e `aerogenerador_id`.
+
+A clave de partición é o día, de xeito que todas as alarmas rexistradas durante unha mesma xornada quedan agrupadas nunha partición.
+
+Utilízanse dúas columnas de agrupación porque varios aeroxeradores poden xerar unha alarma no mesmo instante. `data_hora` identifica o momento da lectura e `aerogenerador_id` permite distinguir que aeroxerador xerou a alarma.
+
+As filas ordénanse por data e hora de forma ascendente (`ASC`).
+
+Segundo o xerador, aproximadamente o 1 % das lecturas teñen unha temperatura de alarma. Como o parque xera 1.728 lecturas diarias, espéranse aproximadamente 17,28 lecturas con temperatura de alarma ao día. O número de estados `alarma` pode ser algo inferior porque un aeroxerador parado non recibe ese estado, aínda que teña unha temperatura elevada.
+
+**Crecemento das particións:** espérase almacenar aproximadamente 17 lecturas de alarma por partición e día. Nun ano crearanse 365 particións. Como límite teórico, unha partición podería chegar a conter as 1.728 lecturas do parque dun día se todas fosen alarmas. En calquera caso, a partición queda limitada a un único día e non acumula as alarmas de todo o ano.
+
+#### Táboa `ultima_lectura_aerogenerador`
+
+Esta táboa almacena a última lectura coñecida de cada aeroxerador.
+
+- **Clave de partición:** `aerogenerador_id`.
+- **Columnas de agrupación:** non ten.
+
+Cada aeroxerador dispón dunha única fila, que se actualiza cando chega unha nova lectura. Deste xeito, pódese consultar rapidamente o último estado coñecido de calquera aeroxerador.
+
+**Crecemento das particións:** cada partición contén unha única fila por aeroxerador, independentemente do tempo que leve funcionando o parque. Polo tanto, mantéñense 12 particións cunha fila cada unha.
+
+### 3. Conversión dos campos do contrato a tipos CQL
+
+Os campos do contrato de datos convertéronse a tipos compatibles con Cassandra (CQL), tendo en conta o tipo de información que almacena cada un.
+
+| Campo do contrato | Tipo CQL | Xustificación |
+|---|---|---|
+| `aerogenerador_id` | `TEXT` | Almacena identificadores alfanuméricos como MB-01. |
+| `data_hora` | `TIMESTAMP` | Representa a data e hora de cada lectura. |
+| `vento_ms` | `DECIMAL` | Permite almacenar velocidades con decimais. |
+| `direccion_graos` | `INT` | Almacena graos enteiros entre 0 e 359. |
+| `potencia_kw` | `DECIMAL` | Permite almacenar potencias con decimais. |
+| `rotor_rpm` | `DECIMAL` | Permite almacenar revolucións por minuto con decimais. |
+| `temp_xerador_c` | `DECIMAL` | Permite almacenar temperaturas con decimais. |
+| `estado` | `TEXT` | Almacena valores como `ok`, `alarma` e `parado`. |
+
+Ademais, incorpórase o campo `dia`, de tipo `DATE`, que se obtén a partir de `data_hora`. Este campo non forma parte do contrato orixinal, senón que se deriva da data da lectura e se utiliza para organizar as particións diarias.
+
+Non todas as táboas almacenan todos os campos do contrato. Cada unha conserva unicamente os datos necesarios para responder ás consultas previstas. Por exemplo, `energia_aerogenerador_dia` almacena a potencia e o momento de cada lectura, mentres que `ultima_lectura_aerogenerador` conserva os datos da última lectura recibida.
+
+# Niveis de consistencia e probas de tolerancia a fallos
+
+## Niveis de consistencia
+
+Antes de modificar o código, estudei os niveis de consistencia ONE, QUORUM e ALL para comprender as diferenzas entre eles.
+
+Como o noso clúster ten tres nodos e un factor de replicación de 3, temos a seguinte situación:
 
 | Nivel  | Réplicas necesarias | Fallos de nodos que tolera |
 | ------ | ------------------: | -------------------------: |
@@ -150,153 +236,153 @@ Como nuestro clúster tiene tres nodos y un factor de replicación de 3, tenemos
 | QUORUM |                   2 |                          1 |
 | ALL    |                   3 |                          0 |
 
-Decidí utilizar QUORUM tanto para escribir como para leer las lecturas y las alarmas. También utilicé este nivel para las operaciones relacionadas con la energía y las últimas lecturas.
+Decidín utilizar QUORUM tanto para escribir como para ler as lecturas e as alarmas. Tamén empreguei este nivel para as operacións relacionadas coa enerxía e coas últimas lecturas.
 
-Elegí QUORUM porque uno de los requisitos del proyecto es que el sistema siga funcionando si falla un servidor. Con este nivel necesito que respondan dos de las tres réplicas, por lo que puedo continuar trabajando aunque un nodo esté caído.
+Escollín QUORUM porque un dos requisitos do proxecto é que o sistema siga funcionando se falla un servidor. Con este nivel necesito que respondan dúas das tres réplicas, polo que podo continuar traballando aínda que un nodo estea caído.
 
-Además, al utilizar QUORUM tanto en la escritura como en la lectura, al menos una de las réplicas que responde a la consulta coincide con alguna de las que confirmó la escritura.
+Ademais, ao utilizar QUORUM tanto na escritura como na lectura, polo menos unha das réplicas que responde á consulta coincide con algunha das que confirmou a escritura.
 
-## Modificaciones en el código
+## Modificacións no código
 
-Primero comprobé que podía conectarme a Cassandra desde el contenedor de Python.
+Primeiro comprobei que podía conectarme a Cassandra desde o contedor de Python.
 
 ![Conexión con Cassandra](docs/img/issue5_cap2.png)
 
-Después modifiqué `src/carga.py` para asignar el nivel QUORUM a las cinco operaciones de escritura.
+Despois modifiquei  `src/carga.py` para asignar o nivel QUORUM ás cinco operacións de escritura.
 
 ![Configuración de las escrituras](docs/img/issue5_cap4.png)
 
-También modifiqué `src/consultas.py`, utilizando `SimpleStatement` para asignar QUORUM a las cuatro consultas del proyecto.
+Tamén modifiquei `src/consultas.py`,  utilizando SimpleStatement para asignar QUORUM ás catro consultas do proxecto.
 
 ![Configuración de las lecturas](docs/img/issue5_cap5.png)
 
-Por último, creé el fichero `src/pruebas_consistencia.py` para poder realizar pruebas desde Python utilizando diferentes niveles de consistencia.
+Por último, creei o ficheiro `src/pruebas_consistencia.py` para poder realizar probas desde Python utilizando diferentes niveis de consistencia.
 
-El script recibe tres parámetros:
+O script recibe tres parámetros:
 
-- Nivel de consistencia: ONE, QUORUM o ALL.
-- Identificador del aerogenerador.
-- Fecha de las lecturas.
+- Nivel de consistencia: ONE, QUORUM ou ALL.
+- Identificador do aeroxerador.
+- Data das lecturas.
 
-Por ejemplo:
+Por exemplo:
 
 ```bash
 docker compose exec python-app python src/pruebas_consistencia.py QUORUM MB-01 2027-07-16
 ```
 
-De esta forma puedo realizar diferentes pruebas sin tener que modificar el código.
+Deste xeito, podo realizar diferentes probas sen ter que modificar o código.
 
-## Pruebas de tolerancia a fallos
+## Probas de tolerancia a fallos
 
-Antes de detener ningún nodo, ejecuté el script con QUORUM y comprobé que recuperaba correctamente las 144 lecturas diarias del aerogenerador MB-01.
+Antes de deter ningún nodo, executei o script con QUORUM e comprobei que recuperaba correctamente as 144 lecturas diarias do aeroxerador MB-01.
 
-### Primera prueba: un nodo detenido
+### Primeira proba: un nodo detido
 
-Detuve el nodo `cassandra3`.
+Detiven o nodo `cassandra3`.
 
 ```bash
 docker compose stop cassandra3
 ```
 
-Comprobé el estado del clúster:
+Comprobei o estado do clúster:
 
 ```bash
 docker compose exec cassandra1 nodetool status parque_eolico
 ```
 
-Con los otros dos nodos operativos, ejecuté la consulta utilizando QUORUM.
+Cos outros dous nodos operativos, executei a consulta utilizando QUORUM.
 
 ```bash
 docker compose exec python-app python src/pruebas_consistencia.py QUORUM MB-01 2027-07-16
 ```
 
-La consulta funcionó correctamente y recuperé las 144 lecturas.
+A consulta funcionou correctamente e recuperei as 144 lecturas.
 
-Esto ocurrió porque QUORUM necesita dos réplicas y todavía tenía dos disponibles.
+Isto ocorreu porque QUORUM necesita dúas réplicas e aínda tiña dúas dispoñibles.
 
-### Segunda prueba: dos nodos detenidos
+### Segunda proba: dous nodos detidos
 
-Sin volver a arrancar `cassandra3`, detuve también `cassandra2`.
+Sen volver iniciar `cassandra3`, detiven tamén `cassandra2`.
 
 ```bash
 docker compose stop cassandra2
 ```
 
-Comprobé que únicamente quedaba operativo `cassandra1`.
+Comprobei que unicamente quedaba operativo `cassandra1`.
 
-En la siguiente captura se puede ver el resultado de la primera prueba y cómo quedó el clúster después de detener el segundo nodo.
+Na seguinte captura pódese ver o resultado da primeira proba e como quedou o clúster despois de deter o segundo nodo.
 
 ![Pruebas con uno y dos nodos detenidos](docs/img/issue5_cap9.png)
 
-Esta vez ejecuté la consulta utilizando ALL.
+Esta vez executei a consulta utilizando ALL.
 
 ```bash
 docker compose exec python-app python src/pruebas_consistencia.py ALL MB-01 2027-07-16
 ```
 
-En el primer intento apareció un error `NoHostAvailable` que contenía una excepción `Unavailable`.
+No primeiro intento apareceu un erro `NoHostAvailable` ue contiña unha excepción `Unavailable`.
 
-No estaba controlando este tipo de error en el script, por lo que modifiqué el código para poder mostrar la causa del fallo y el número de réplicas necesarias y disponibles.
+Non estaba controlando este tipo de erro no script, polo que modifiquei o código para poder mostrar a causa do fallo e o número de réplicas necesarias e dispoñibles.
 
-Volví a ejecutar el comando y obtuve el siguiente resultado:
+Volvín executar o comando e obtiven o seguinte resultado:
 
 ![Resultado de la prueba con ALL](docs/img/issue5_cap11.png)
 
-La consulta falló, tal y como esperaba, porque ALL necesita tres réplicas y solamente tenía una disponible.
+A consulta fallou, tal e como esperaba, porque ALL necesita tres réplicas e só tiña unha dispoñible.
 
-### Comparación de los resultados
+### Comparación dos resultados
 
 | Nodos detenidos | Nivel  | Réplicas necesarias | Réplicas disponibles | Resultado                   |
 | --------------: | ------ | ------------------: | -------------------: | --------------------------- |
 |               1 | QUORUM |                   2 |                    2 | Correcto: 144 lecturas      |
 |               2 | ALL    |                   3 |                    1 | Fallo por falta de réplicas |
 
-## Recuperación del clúster
+## Recuperación do clúster
 
-Una vez terminadas las pruebas, volví a arrancar los nodos.
+Unha vez rematadas as probas, volvín iniciar os nodos.
 
 ```bash
 docker compose start cassandra2
 ```
 
-Esperé a que estuviera operativo y después arranqué el tercero.
+Esperei a que estivese operativo e despois iniciei o terceiro.
 
 ```bash
 docker compose start cassandra3
 ```
 
-Comprobé mediante `nodetool status` que los tres nodos volvían a estar en estado UN.
+Comprobei mediante `nodetool status` que os tres nodos volvían estar no estado UN.
 
 ![Recuperación del clúster](docs/img/issue5_cap12.png)
 
-Volví a ejecutar la consulta con QUORUM y recuperé nuevamente las 144 lecturas.
+Volvín executar a consulta con QUORUM e recuperei novamente as 144 lecturas.
 
 ![Consulta después de recuperar los nodos](docs/img/issue5_cap13.png)
 
-## 6. Comprobaciones finales
+## 6. Comprobacións finais
 
-Para asegurarme de que las modificaciones no afectaban al funcionamiento de las consultas, ejecuté:
+Para asegurarme de que as modificacións non afectaban ao funcionamento das consultas, executei:
 
 ```bash
 docker compose exec -e CASSANDRA_HOST=cassandra1 python-app python src/consultas.py
 ```
 
-Los resultados fueron los siguientes:
+Os resultados foron os seguintes:
 
 | Consulta                  | Resultado          |
 | ------------------------- | ------------------ |
 | Lecturas diarias de MB-01 | 144 lecturas       |
-| Energía diaria de MB-01   | 45.816,63 kWh      |
-| Alarmas del 16/07/2027    | 12 alarmas         |
+| Enerxía diaria de MB-01   | 45.816,63 kWh      |
+| Alarmas do 16/07/2027    | 12 alarmas         |
 | Últimas lecturas          | 12 aerogeneradores |
 
 ![Consulta de lecturas](docs/img/issue5_cap14.1.png)
 
 ![Energía, alarmas y últimas lecturas](docs/img/issue5_cap14.2.png)
 
-También comprobé el número de registros almacenados en las cuatro tablas mediante consultas `COUNT(*)` con QUORUM.
+Tamén comprobei o número de rexistros almacenados nas catro táboas mediante consultas `COUNT(*)` con QUORUM.
 
-| Tabla                        | Registros esperados | Registros obtenidos |
+| Tabla                        | Rexistros  esperados | Rexistros  obtenidos |
 | ---------------------------- | ------------------: | ------------------: |
 | lecturas_aerogenerador_dia   |              12.096 |              12.096 |
 | energia_aerogenerador_dia    |              12.096 |              12.096 |
@@ -305,100 +391,13 @@ También comprobé el número de registros almacenados en las cuatro tablas medi
 
 ![Recuento de registros](docs/img/issue5_cap15.png)
 
-Cassandra mostró una advertencia por realizar consultas de recuento sin utilizar la clave de partición. Aun así, pude obtener los resultados correctamente.
+Cassandra mostrou unha advertencia por realizar consultas de reconto sen utilizar a clave de partición. Aínda así, puiden obter os resultados correctamente.
 
-Por último, comprobé que el número de alarmas del CSV coincidía con el almacenado en Cassandra.
+Por último, comprobei que o número de alarmas do CSV coincidía co almacenado en Cassandra.
 
 ![Recuento de alarmas del CSV](docs/img/issue5_cap16.png)
-# Issue 3 – Modelos de Cassandra
 
-## Diseño del modelo de datos en Cassandra
-
-### 1. Justificación de las claves de partición y las columnas de agrupación
-
-El modelo de datos se ha diseñado teniendo en cuenta las consultas que se necesitan realizar sobre la información del parque eólico. En Cassandra, la clave de partición determina cómo se distribuyen los datos entre los nodos, mientras que las columnas de agrupación permiten ordenar e identificar las filas dentro de cada partición.
-
-Se ha buscado que las particiones tengan un tamaño limitado, evitando que crezcan indefinidamente a medida que se generan nuevas lecturas.
-
-
-#### Tabla `lecturas_aerogenerador_dia`
-
-Esta tabla almacena todas las lecturas de cada aerogenerador, organizadas por día.
-
-- **Clave de partición:** `(aerogenerador_id, dia)`.
-- **Columna de agrupación:** `data_hora`, ordenada de forma descendente (`DESC`).
-
-La clave de partición combina el identificador del aerogenerador con el día de la lectura. De esta manera, cada aerogenerador tiene una partición diferente para cada día.
-
-La columna `data_hora` permite ordenar cronológicamente las lecturas dentro de esa partición, mostrando primero las más recientes.
-
-Según el contrato, cada aerogenerador genera una lectura cada 10 minutos, por lo que se almacenan 144 lecturas diarias por aerogenerador.
-
-**Crecimiento de las particiones:** al cabo de un año, cada partición seguirá teniendo como máximo 144 filas, ya que cada día genera una partición nueva. Para los 12 aerogeneradores se crearán 4.380 particiones al año (12 × 365).
-
-#### Tabla `energia_aerogenerador_dia`
-
-Esta tabla almacena las lecturas de potencia necesarias para realizar consultas y calcular la energía generada por cada aerogenerador.
-
-- **Clave de partición:** `(aerogenerador_id, dia)`.
-- **Columna de agrupación:** `data_hora`.
-
-Se utiliza la misma estrategia que en la tabla de lecturas: cada partición corresponde a un aerogenerador y a un día concreto.
-
-Esta decisión permite consultar de forma independiente las potencias registradas por cada aerogenerador durante un día, sin tener que recorrer todas las lecturas del parque.
-
-**Crecimiento de las particiones:** cada partición contiene 144 filas como máximo, una por cada intervalo de 10 minutos. En un año se generan también 4.380 particiones para el conjunto de los 12 aerogeneradores.
-
-#### Tabla `alarmas_por_dia`
-
-Esta tabla almacena únicamente las lecturas cuyo estado es de alarma.
-
-- **Clave de partición:** `dia`.
-- **Columnas de agrupación:** `data_hora` y `aerogenerador_id`.
-
-La clave de partición es el día, de modo que todas las alarmas registradas durante una misma jornada quedan agrupadas en una partición.
-
-Se utilizan dos columnas de agrupación porque varios aerogeneradores pueden generar una alarma en el mismo instante. `data_hora` identifica el momento de la lectura y `aerogenerador_id` permite distinguir qué aerogenerador ha generado la alarma.
-
-Las filas se ordenan por fecha y hora de forma ascendente (`ASC`).
-
-Según el generador, aproximadamente el 1 % de las lecturas tienen una temperatura de alarma. Como el parque genera 1.728 lecturas diarias, se esperan aproximadamente 17,28 lecturas con temperatura de alarma al día. El número de estados `alarma` puede ser algo inferior porque un aerogenerador parado no recibe ese estado, aunque tenga una temperatura elevada.
-
-**Crecimiento de las particiones:** se espera almacenar aproximadamente 17 lecturas de alarma por partición y día. En un año se crearán 365 particiones. Como límite teórico, una partición podría llegar a contener las 1.728 lecturas del parque de un día si todas fueran alarmas. En cualquier caso, la partición queda limitada a un único día y no acumula las alarmas de todo el año.
-
-#### Tabla `ultima_lectura_aerogenerador`
-
-Esta tabla almacena la última lectura conocida de cada aerogenerador.
-
-- **Clave de partición:** `aerogenerador_id`.
-- **Columnas de agrupación:** no tiene.
-
-Cada aerogenerador dispone de una única fila, que se actualiza cuando llega una nueva lectura. De esta forma, se puede consultar rápidamente el último estado conocido de cualquier aerogenerador.
-
-**Crecimiento de las particiones:** cada partición contiene una única fila por aerogenerador, independientemente del tiempo que lleve funcionando el parque. Por tanto, se mantienen 12 particiones con una fila cada una.
-
-
-### 3. Conversión de los campos del contrato a tipos CQL
-
-Los campos del contrato de datos se han convertido a tipos compatibles con Cassandra (CQL), teniendo en cuenta el tipo de información que almacena cada uno.
-
-| Campo del contrato | Tipo CQL | Justificación |
-|---|---|---|
-| `aerogenerador_id` | `TEXT` | Almacena identificadores alfanuméricos como MB-01. |
-| `data_hora` | `TIMESTAMP` | Representa la fecha y hora de cada lectura. |
-| `vento_ms` | `DECIMAL` | Permite almacenar velocidades con decimales. |
-| `direccion_graos` | `INT` | Almacena grados enteros entre 0 y 359. |
-| `potencia_kw` | `DECIMAL` | Permite almacenar potencias con decimales. |
-| `rotor_rpm` | `DECIMAL` | Permite almacenar revoluciones por minuto con decimales. |
-| `temp_xerador_c` | `DECIMAL` | Permite almacenar temperaturas con decimales. |
-| `estado` | `TEXT` | Almacena valores como `ok`, `alarma` y `parado`. |
-
-Además, se incorpora el campo `dia`, de tipo `DATE`, que se obtiene a partir de `data_hora`. Este campo no forma parte del contrato original, sino que se deriva de la fecha de la lectura y se utiliza para organizar las particiones diarias.
-
-No todas las tablas almacenan todos los campos del contrato. Cada una conserva únicamente los datos necesarios para responder a las consultas previstas. Por ejemplo, `energia_aerogenerador_dia` almacena la potencia y el momento de cada lectura, mientras que `ultima_lectura_aerogenerador` conserva los datos de la última lectura recibida.
-
-
-## Issue #6 — Recuperación dun nodo e verificación dos datos
+## Recuperación dun nodo e verificación dos datos
 
 ### Obxectivo
 
