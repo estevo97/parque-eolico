@@ -522,3 +522,135 @@ O experimento demostrou que o clúster Cassandra puido continuar aceptando escri
 Tras reincorporar `cassandra3` e executar a reparación, verificouse que as tres réplicas podían responder ás consultas con consistencia `ALL`. As 12 particións do día `2027-07-23` devolveron 144 lecturas cada unha, acadando un total de 1.728 lecturas.
 
 Polo tanto, comprobouse que o clúster mantivo a capacidade de escritura durante a indispoñibilidade dun nodo e que, tras a súa reincorporación e sincronización, os datos estaban dispoñibles nas tres réplicas.
+
+## Crecemento do clúster Cassandra (3 a 4 nodos)
+
+### Obxectivo
+
+Ampliar o clúster Cassandra de tres a catro nodos sen deter os nodos existentes, comprobar a incorporación do novo nodo e a redistribución dos datos, e verificar que as consultas da aplicación seguen funcionando correctamente.
+
+### Procedemento realizado
+
+**1. Estado inicial**
+
+Iniciouse o clúster orixinal de tres nodos e comprobouse o seu estado mediante:
+
+```bash
+docker compose exec cassandra1 nodetool status
+```
+
+Os tres nodos atopábanse en estado `UN` (*Up/Normal*).
+
+**2. Incorporación do cuarto nodo**
+
+Modificouse `compose.yaml` para engadir o servizo `cassandra4`, mantendo a configuración do clúster:
+
+- Imaxe Cassandra 4.1.
+- Nome do clúster: `ParqueEolicoCluster`.
+- Nodo semente: `cassandra1`.
+- Centro de datos: `datacenter1`.
+- Rack: `rack1`.
+- Volume persistente independente: `cassandra4_data`.
+
+Validouse a configuración e iniciouse unicamente o novo servizo:
+
+```bash
+docker compose config -q
+docker compose up -d cassandra4
+```
+
+Deste xeito, os tres nodos existentes permaneceron en funcionamento mentres o cuarto se incorporaba ao clúster.
+
+**3. Comprobación da redistribución**
+
+Consultouse o estado do clúster mediante `nodetool status`. Inicialmente, o cuarto nodo apareceu en estado `UJ` (*Up/Joining*) e, unha vez completada a incorporación, os catro nodos apareceron en estado `UN`.
+
+Co factor de replicación 3, a propiedade efectiva dos datos quedou distribuída entre os catro nodos, con valores aproximados do 75 % por nodo.
+
+**4. Execución de cleanup**
+
+Unha vez completada a incorporación do cuarto nodo, executouse `nodetool cleanup` secuencialmente nos tres nodos orixinais:
+
+```bash
+docker compose exec cassandra1 nodetool cleanup
+docker compose exec cassandra2 nodetool cleanup
+docker compose exec cassandra3 nodetool cleanup
+```
+
+Comprobouse posteriormente o estado das tarefas de compactación en cada nodo:
+
+```bash
+docker compose exec cassandra1 nodetool compactionstats
+docker compose exec cassandra2 nodetool compactionstats
+docker compose exec cassandra3 nodetool compactionstats
+```
+
+Nos tres casos obtívose:
+
+```text
+pending tasks: 0
+```
+
+Finalmente, volveuse consultar o estado do clúster e verificouse que os catro nodos continuaban en estado `UN`.
+
+### Verificación das consultas da aplicación
+
+Executouse o módulo `src.consultas` despois da ampliación do clúster:
+
+```bash
+python -m src.consultas
+```
+
+As catro consultas executáronse correctamente:
+
+| Consulta | Resultado |
+|---|---|
+| Lecturas dun aeroxerador nun día | 144 lecturas de MB-01 o 16/07/2027 |
+| Enerxía diaria producida | 45.816,63 kWh para MB-01 o 16/07/2027 |
+| Alarmas diarias | 12 alarmas rexistradas o 16/07/2027 |
+| Últimas lecturas | 12 rexistros, un por cada aeroxerador |
+
+Os resultados quedaron gardados en `docs/consultas_despois.txt`.
+
+#### Comparación dos resultados antes e despois da ampliación
+
+Para verificar que o crecemento do clúster non alterou os datos nin o comportamento das consultas, comparáronse os resultados obtidos nesta tarefa coas evidencias recollidas durante a Issue 5, cando o clúster aínda estaba formado por tres nodos.
+
+As capturas `issue5_cap14.1` e `issue5_cap14.2` documentan os resultados anteriores á ampliación.
+
+Comprobouse que os resultados coinciden:
+
+- As 144 lecturas de MB-01 para o 16/07/2027 presentan as mesmas marcas temporais, potencias e estados.
+- A enerxía diaria mantense en 45.816,63 kWh.
+- As 12 alarmas diarias son idénticas.
+- As últimas lecturas dos 12 aeroxeradores coinciden.
+
+Polo tanto, a ampliación do clúster non alterou os resultados das consultas nin a información almacenada.
+
+### Evidencias
+
+As capturas de pantalla e os resultados das comprobacións están almacenados no repositorio.
+
+**Capturas desta tarefa en `docs/img/`:**
+
+- `issue7_cap1.png`: estado inicial do clúster.
+- `issue7_cap2.png`: incorporación do cuarto nodo e redistribución.
+- `issue7_cap3.png`: execución de `cleanup` nos tres nodos orixinais e comprobacións posteriores.
+- `issue7_cap5.png` e `issue7_cap6.png`: resultados das catro consultas da aplicación despois da ampliación.
+
+**Evidencias anteriores da Issue 5:**
+
+- `issue5_cap14.1` e `issue5_cap14.2`: resultados das catro consultas antes da ampliación, utilizados como referencia para a comparación. Estas capturas consérvanse na documentación da Issue 5 e non se duplican nesta sección.
+
+**Ficheiros de resultados en `docs/`:**
+
+- `nodetool_antes.txt`: estado inicial do clúster.
+- `nodetool_despues.txt`: estado tras incorporar o cuarto nodo.
+- `nodetool_final.txt`: estado final tras executar `cleanup`.
+- `consultas_despois.txt`: resultados das consultas tras a ampliación.
+
+### Conclusión
+
+A ampliación do clúster de tres a catro nodos realizouse sen deter os nodos existentes. O novo nodo incorporouse correctamente, completouse a redistribución dos datos e executouse `cleanup` nos tres nodos orixinais sen deixar tarefas pendentes.
+
+A comparación coas evidencias da Issue 5 confirmou que os resultados das catro consultas permanecen idénticos despois da ampliación. Así, verificouse que o crecemento do clúster mantivo a integridade dos datos e o correcto funcionamento da aplicación.
