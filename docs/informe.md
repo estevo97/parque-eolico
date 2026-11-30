@@ -396,3 +396,129 @@ Los campos del contrato de datos se han convertido a tipos compatibles con Cassa
 Además, se incorpora el campo `dia`, de tipo `DATE`, que se obtiene a partir de `data_hora`. Este campo no forma parte del contrato original, sino que se deriva de la fecha de la lectura y se utiliza para organizar las particiones diarias.
 
 No todas las tablas almacenan todos los campos del contrato. Cada una conserva únicamente los datos necesarios para responder a las consultas previstas. Por ejemplo, `energia_aerogenerador_dia` almacena la potencia y el momento de cada lectura, mientras que `ultima_lectura_aerogenerador` conserva los datos de la última lectura recibida.
+
+
+## Issue #6 — Recuperación dun nodo e verificación dos datos
+
+### Obxectivo
+
+Comprobar que o clúster Cassandra pode continuar recibindo escrituras cando un dos seus nodos está apagado e que, unha vez reincorporado, recupera os datos que non recibiu durante a súa ausencia.
+
+### Procedemento experimental
+
+**1. Comprobación inicial do clúster**
+
+Iniciouse o clúster cos tres nodos activos. Mediante `nodetool status` comprobouse que todos estaban en estado `UN` (*Up/Normal*).
+
+![Estado inicial do clúster](img/issue6_cap2.png)
+
+**2. Apagado dun nodo**
+
+Detívose o nodo `cassandra3` mediante:
+
+```bash
+docker compose stop cassandra3
+```
+
+Comprobouse que os outros dous nodos permanecían activos e que o terceiro estaba indispoñible.
+
+![Clúster con cassandra3 apagado](img/issue6_cap3.png)
+
+**3. Xeración de novas lecturas**
+
+Xeráronse lecturas sintéticas correspondentes ao día `2027-07-23`, utilizando o xerador do proxecto:
+
+```bash
+python src/generador_lecturas.py --dias 1 --data-inicio 2027-07-23 --saida src/lecturas_issue6.csv
+```
+
+Obtivéronse un total de **1.728 lecturas**, distribuídas entre os 12 aeroxeradores, con 144 lecturas por aeroxerador.
+
+![Xeración das novas lecturas](img/issue6_cap1.png)
+
+**4. Carga dos datos co terceiro nodo apagado**
+
+Cargáronse as novas lecturas mediante:
+
+```bash
+python src/carga.py src/lecturas_issue6.csv
+```
+
+A carga completouse correctamente utilizando nivel de consistencia `QUORUM` nas operacións de escritura.
+
+Dado que o factor de replicación do keyspace é 3, eran necesarias dúas respostas para confirmar cada escritura. Polo tanto, os dous nodos dispoñibles puideron aceptar as operacións mentres `cassandra3` permanecía apagado.
+
+![Carga correcta das lecturas](img/issue6_cap4.png)
+
+**5. Recuperación do terceiro nodo**
+
+Reiniciouse `cassandra3`:
+
+```bash
+docker compose start cassandra3
+```
+
+Mediante `nodetool status` comprobouse que os tres nodos volvían estar en estado `UN`.
+
+![Estado final dos tres nodos e comprobación das operacións de rede](img/issue6_cap5.png)
+
+**6. Sincronización das réplicas**
+
+Executouse unha reparación sobre a táboa de lecturas desde `cassandra3`:
+
+```bash
+docker compose exec cassandra3 nodetool repair parque_eolico lecturas_aerogenerador_dia
+```
+
+A operación finalizou correctamente (`Repair completed successfully`). Tratouse dunha reparación incremental, segundo indicou a saída do comando.
+
+### Verificación dos datos recuperados
+
+Para comprobar a integridade dos datos consultouse a táboa `lecturas_aerogenerador_dia` mediante `cqlsh`.
+
+Estableceuse o nivel de consistencia `ALL`:
+
+```sql
+CONSISTENCY ALL;
+```
+
+A continuación, consultouse o número de lecturas de cada aeroxerador para o día `2027-07-23`, utilizando a súa clave de partición (`aerogenerador_id`, `dia`).
+
+Os resultados foron os seguintes:
+
+| Aeroxerador | Lecturas |
+|---|---:|
+| MB-01 | 144 |
+| MB-02 | 144 |
+| MB-03 | 144 |
+| MB-04 | 144 |
+| MB-05 | 144 |
+| MB-06 | 144 |
+| MB-07 | 144 |
+| MB-08 | 144 |
+| MB-09 | 144 |
+| MB-10 | 144 |
+| MB-11 | 144 |
+| MB-12 | 144 |
+| **Total** | **1.728** |
+
+As consultas completáronse correctamente con consistencia `ALL`, polo que foi necesaria a resposta das tres réplicas para cada partición consultada.
+
+![Verificación das lecturas de MB-01](img/issue6_cap7.png)
+
+![Verificación das lecturas de MB-11 e MB-12](img/issue6_cap8.png)
+
+### Mecanismos de recuperación: Hinted Handoff e Repair
+
+Cassandra dispón de mecanismos para afrontar a indispoñibilidade temporal dos nodos:
+
+- **Hinted Handoff:** mecanismo automático mediante o cal un nodo pode gardar temporalmente información sobre escrituras que non puido entregar a unha réplica indispoñible. Cando esa réplica volve estar dispoñible, Cassandra pode reproducir esas escrituras pendentes. Neste experimento non se comprobou directamente a reprodución de hints, polo que non se pode afirmar que fose o mecanismo que recuperou efectivamente os datos.
+- **Repair:** mecanismo que compara e sincroniza as réplicas para detectar e corrixir diferenzas nos datos. Neste experimento executouse expresamente mediante `nodetool repair` sobre a táboa `lecturas_aerogenerador_dia`, e a operación finalizou correctamente.
+
+### Conclusión
+
+O experimento demostrou que o clúster Cassandra puido continuar aceptando escrituras con dous nodos dispoñibles, utilizando consistencia `QUORUM`.
+
+Tras reincorporar `cassandra3` e executar a reparación, verificouse que as tres réplicas podían responder ás consultas con consistencia `ALL`. As 12 particións do día `2027-07-23` devolveron 144 lecturas cada unha, acadando un total de 1.728 lecturas.
+
+Polo tanto, comprobouse que o clúster mantivo a capacidade de escritura durante a indispoñibilidade dun nodo e que, tras a súa reincorporación e sincronización, os datos estaban dispoñibles nas tres réplicas.
