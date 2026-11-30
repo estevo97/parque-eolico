@@ -621,9 +621,9 @@ Para verificar que o crecemento do clúster non alterou os datos nin o comportam
 
 As capturas `issue5_cap14.1` e `issue5_cap14.2` documentan os resultados anteriores á ampliación.
 
-![Estado dos tres nodos Cassandra](docs/img/issue7_cap4.png)
-
 ![Estado dos tres nodos Cassandra](docs/img/issue7_cap5.png)
+
+![Estado dos tres nodos Cassandra](docs/img/issue7_cap6.png)
 
 Comprobouse que os resultados coinciden:
 
