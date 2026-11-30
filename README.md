@@ -246,8 +246,6 @@ Ademais, ao utilizar QUORUM tanto na escritura como na lectura, polo menos unha 
 
 Primeiro comprobei que podía conectarme a Cassandra desde o contedor de Python.
 
-![Conexión con Cassandra](docs/img/issue5_cap2.png)
-
 Despois modifiquei  `src/carga.py` para asignar o nivel QUORUM ás cinco operacións de escritura.
 
 ![Configuración de las escrituras](docs/img/issue5_cap4.png)
