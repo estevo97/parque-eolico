@@ -216,6 +216,9 @@ if __name__ == "__main__":
     parser.add_argument("--dias", type=int, default=1,
                         help="Número de días que se van xerar.")
 
+    parser.add_argument("--data-inicio", type=str, default=None,
+                        help="Data inicial en formato YYYY-MM-DD.") 
+
     parser.add_argument("--semente", type=int, default=42,
                         help="Semente para reproducir a xeración.")
 
@@ -231,6 +234,11 @@ if __name__ == "__main__":
     random.seed(args.semente)
 
     # Xeración das lecturas
+    if args.data_inicio:
+       PRIMEIRO_DIA = datetime.strptime(
+          args.data_inicio, "%Y-%m-%d"
+       )
+
     lecturas = xera_lecturas(args.dias)
 
     # Validación
